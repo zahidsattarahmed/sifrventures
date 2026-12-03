@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="In regulated industries, an agent answer is only defensible if you can prove which rules were in force when it ran.">
+    <title>Your AI Agent Followed the Procedure. Which Version? | Sifr Ventures Blog</title>
+    <link rel="canonical" href="https://www.sifrventures.com/blog/sop-versioning-ai-agents-regulated-backends.html">
+    <meta property="og:title" content="Your AI Agent Followed the Procedure. Which Version? | Sifr Ventures">
+    <meta property="og:description" content="In regulated industries, an agent answer is only defensible if you can prove which rules were in force when it ran.">
+    <meta property="og:type" content="article">
+    <meta property="og:url" content="https://www.sifrventures.com/blog/sop-versioning-ai-agents-regulated-backends.html">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,100..900&display=swap">
+    <link href="../css/bootstrap.css" rel="stylesheet">
+    <link href="../css/styles.css" rel="stylesheet">
+    <link href="../css/blog.css" rel="stylesheet">
+    <link rel="icon" href="../images/favicon.png" type="image/x-icon">
+
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "BlogPosting",
+      "headline": "Your AI Agent Followed the Procedure. Which Version?",
+      "description": "In regulated industries, an agent answer is only defensible if you can prove which rules were in force when it ran.",
+      "image": "https://www.sifrventures.com/images/og-image.jpg",
+      "datePublished": "2026-12-03T00:00:00+01:00",
+      "author": {
+        "@type": "Organization",
+        "name": "Sifr Ventures",
+        "url": "https://www.sifrventures.com"
+      },
+      "publisher": {
+        "@type": "Organization",
+        "name": "Sifr Ventures",
+        "url": "https://www.sifrventures.com"
+      }
+    }
+    </script>
+
+</head>
+<body>
+
+    <header>
+        <div class="container">
+            <div class="nav-inner">
+                <nav class="navbar navbar-expand-lg navbar-light">
+                    <a class="navbar-brand" href="../index.html"><img src="../images/logo.png" alt="Sifr Ventures" width="132" height="40"></a>
+                    <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+                        <span class="menu-icon"></span>
+                    </button>
+                    <div class="collapse navbar-collapse" id="navbarNav">
+                        <ul class="navbar-nav ms-auto">
+                            <li class="nav-item"><a class="nav-link" href="index.html">Blog</a></li>
+                            <li class="nav-item"><a class="btn btn-primary btn-lg" href="../index.html#contact">Contact us</a></li>
+                        </ul>
+                    </div>
+                </nav>
+            </div>
+        </div>
+    </header>
+
+    <section class="blog-post">
+        <div class="container">
+            <div class="blog-post-inner">
+                <a href="index.html" class="blog-back">&larr; All posts</a>
+                <div class="blog-post-header">
+                    <div class="blog-date">December 03, 2026</div>
+                    <h1>Your AI Agent Followed the Procedure. Which Version?</h1>
+                    
+                </div>
+                <div class="blog-content">
+                    <p><em>In regulated industries, an agent answer is only defensible if you can prove which rules were in force when it ran.</em></p>
+<p><strong>Draft created:</strong> 2026-12-03 | <strong>Status:</strong> Draft, pending partner review | <strong>Vertical alignment (E14):</strong> regulated-industry AI SaaS (pharma/life sciences compliance, research-integrity tooling); no Email-2/3 sequences are active this week, so aligned to the 2026-12-03 market intel instead</p>
+<p>An agent tells a quality manager that a deviation on a batch record needs escalation, citing the cleaning procedure. Six weeks later an auditor asks which revision of that procedure the agent read, and whether it was the revision in force on the day of the batch. Most teams building agents on top of controlled documents cannot answer. The vector index holds whatever was last embedded, and the answer was never tied to a version.</p>
+<h2>Retrieval over controlled documents has a time dimension most RAG stacks ignore</h2>
+<p>A typical retrieval pipeline chunks documents, embeds them, and returns the top-k nearest chunks. That works for a wiki. It breaks for SOPs, work instructions and policy documents, because those are versioned, approved, and effective-dated. Revision 7 of a procedure is valid from one date to another, and a record created inside that window must be judged against revision 7 even if revision 9 exists today.</p>
+<p>Three failure modes show up repeatedly in agent backends for regulated customers:</p>
+<ul>
+<li>The index is re-embedded in place, so old chunks vanish and past answers cannot be reproduced.</li>
+<li>Superseded and current revisions sit side by side, and the retriever returns whichever scores higher.</li>
+<li>The agent logs its final answer but not the exact passages and revisions it was given.</li>
+</ul>
+<p>Regulators do not prescribe an architecture here, but the expectation is stable. 21 CFR Part 11.10(e) calls for secure, computer-generated, time-stamped audit trails that record actions creating, modifying or deleting electronic records. EU GMP Annex 11 asks for audit trails on computerised systems in the same spirit. An agent that influences a quality decision and leaves no trace of its inputs is a gap in that trail.</p>
+<h2>What we see when teams build this under time pressure</h2>
+<p>The pattern is consistent in lean teams that have just raised and are moving into enterprise sales. The first version of the agent ships fast, usually one or two strong backend engineers plus a framework. It works in the demo. Then the first pharma or medtech security questionnaire arrives and asks about traceability, and the team discovers that provenance was never a first-class concept in the schema.</p>
+<p>Retrofitting is expensive because the missing data cannot be backfilled. You cannot reconstruct which chunks a model saw three months ago if you never stored them. That is why this belongs in the first sprint of the data model, before the second customer.</p>
+<h2>Make the document version and the retrieval set part of the record</h2>
+<p>Our recommendation is to treat procedures as bitemporal, append-only data and to store the retrieval set with every run. In PostgreSQL this is a small amount of schema.</p>
+<div class="codehilite"><pre><span></span><code><span class="k">CREATE</span><span class="w"> </span><span class="n">EXTENSION</span><span class="w"> </span><span class="k">IF</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">EXISTS</span><span class="w"> </span><span class="n">btree_gist</span><span class="p">;</span>
+
+<span class="k">CREATE</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">procedure_version</span><span class="w"> </span><span class="p">(</span>
+<span class="w">  </span><span class="n">procedure_id</span><span class="w">  </span><span class="n">uuid</span><span class="w">        </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="k">version</span><span class="w">       </span><span class="nb">int</span><span class="w">         </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">content_sha256</span><span class="w"> </span><span class="nb">text</span><span class="w">       </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">body</span><span class="w">          </span><span class="nb">text</span><span class="w">        </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">effective</span><span class="w">     </span><span class="n">tstzrange</span><span class="w">   </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span><span class="w">   </span><span class="c1">-- when this revision is in force</span>
+<span class="w">  </span><span class="n">approved_at</span><span class="w">   </span><span class="n">timestamptz</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span><span class="w">   </span><span class="c1">-- when the approval was recorded</span>
+<span class="w">  </span><span class="k">PRIMARY</span><span class="w"> </span><span class="k">KEY</span><span class="w"> </span><span class="p">(</span><span class="n">procedure_id</span><span class="p">,</span><span class="w"> </span><span class="k">version</span><span class="p">),</span>
+<span class="w">  </span><span class="n">EXCLUDE</span><span class="w"> </span><span class="k">USING</span><span class="w"> </span><span class="n">gist</span><span class="w"> </span><span class="p">(</span><span class="n">procedure_id</span><span class="w"> </span><span class="k">WITH</span><span class="w"> </span><span class="o">=</span><span class="p">,</span><span class="w"> </span><span class="n">effective</span><span class="w"> </span><span class="k">WITH</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="p">)</span>
+<span class="p">);</span>
+</code></pre></div>
+
+<p>The exclusion constraint guarantees that two revisions of the same procedure never overlap in time. The database enforces it, so no application bug can create an ambiguous answer to &ldquo;what was in force on this date&rdquo;.</p>
+<p>Retrieval then takes an as-of timestamp, and that timestamp is the date of the business event, not <code>now()</code>.</p>
+<div class="codehilite"><pre><span></span><code><span class="k">SELECT</span><span class="w"> </span><span class="n">procedure_id</span><span class="p">,</span><span class="w"> </span><span class="k">version</span><span class="p">,</span><span class="w"> </span><span class="n">content_sha256</span><span class="p">,</span><span class="w"> </span><span class="n">body</span>
+<span class="k">FROM</span><span class="w"> </span><span class="n">procedure_version</span>
+<span class="k">WHERE</span><span class="w"> </span><span class="n">effective</span><span class="w"> </span><span class="o">@&gt;</span><span class="w"> </span><span class="p">:</span><span class="n">event_time</span><span class="p">::</span><span class="n">timestamptz</span><span class="p">;</span>
+</code></pre></div>
+
+<p>Embeddings live in a table keyed by <code>(procedure_id, version, chunk_no)</code>. A new revision adds rows and never updates or deletes old ones. Vector search is filtered to the revision set returned above, so the retriever physically cannot surface a superseded passage for a current event, or a current one for a historical event. With pgvector this is an ordinary join or a filtered index scan, and you keep one datastore to back up, validate and explain to a customer&rsquo;s IT security team.</p>
+<p>Every agent run then writes one immutable row:</p>
+<div class="codehilite"><pre><span></span><code><span class="k">CREATE</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">agent_run</span><span class="w"> </span><span class="p">(</span>
+<span class="w">  </span><span class="n">run_id</span><span class="w">         </span><span class="n">uuid</span><span class="w"> </span><span class="k">PRIMARY</span><span class="w"> </span><span class="k">KEY</span><span class="p">,</span>
+<span class="w">  </span><span class="n">started_at</span><span class="w">     </span><span class="n">timestamptz</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">event_time</span><span class="w">     </span><span class="n">timestamptz</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">model_id</span><span class="w">       </span><span class="nb">text</span><span class="w">        </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span><span class="w">   </span><span class="c1">-- exact model identifier as returned by the provider</span>
+<span class="w">  </span><span class="n">prompt_version</span><span class="w"> </span><span class="nb">text</span><span class="w">        </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">retrieved</span><span class="w">      </span><span class="n">jsonb</span><span class="w">       </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span><span class="w">   </span><span class="c1">-- [{procedure_id, version, chunk_no, sha256}]</span>
+<span class="w">  </span><span class="k">output</span><span class="w">         </span><span class="n">jsonb</span><span class="w">       </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span>
+<span class="p">);</span>
+<span class="k">REVOKE</span><span class="w"> </span><span class="k">UPDATE</span><span class="p">,</span><span class="w"> </span><span class="k">DELETE</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="n">agent_run</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">app_role</span><span class="p">;</span>
+</code></pre></div>
+
+<p>Three details matter. Store the content hash next to the version number, so a later edit to a row is detectable. Store the model identifier and prompt version, because a provider-side model update changes behavior even when your documents did not change. Revoke update and delete at the database level and add a trigger that rejects them for the table owner role used in migrations, rather than relying on code review.</p>
+<h2>Test the audit question before the auditor asks it</h2>
+<p>Add one integration test that replays the audit scenario. Create revision 1, run the agent, publish revision 2, run the agent for a historical event date, and assert that each run&rsquo;s <code>retrieved</code> field points at the right revision. Then pick any <code>run_id</code> and assert you can reconstruct the exact prompt input from stored data alone. If that test passes, a customer questionnaire on traceability becomes a screenshot of a query instead of a two-week engineering project.</p>
+<p>Two cautions. First, an exact replay of model output is not guaranteed even at temperature zero, so what you can promise is reconstruction of inputs and a complete record of what the model returned, not bit-identical regeneration. Say that clearly in customer documentation. Second, this design gives you traceability, not validation. A computerised system in a GxP setting still needs its own validation approach agreed with the customer&rsquo;s quality team.</p>
+<h2>Key Takeaways</h2>
+<ul>
+<li>Procedures are effective-dated. Retrieve against the date of the business event, not the date of the query.</li>
+<li>Let PostgreSQL enforce non-overlapping revisions with an exclusion constraint on a <code>tstzrange</code>, and never update embeddings in place.</li>
+<li>Log the retrieved revisions, content hashes, model identifier and prompt version on every run, in a table the application role cannot modify.</li>
+<li>Promise reconstruction of inputs and outputs, not identical regeneration, and keep traceability separate from system validation.</li>
+<li>Build this into the first data model. Provenance that was never recorded cannot be backfilled.</li>
+</ul>
+                    
+                </div>
+                <div class="blog-post-footer">
+                    SifrVentures builds dedicated engineering teams for tech companies. Based in Berlin.
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <footer class="footer">
+        <div class="container">
+            <div class="footer-inner">
+                <div class="row">
+                    <div class="col-lg-6">
+                        <div class="footer-info">
+                            <img src="../images/footer-logo.png" alt="footer logo" width="238" height="72">
+                            <p>Empowering businesses through innovative remote tech talent solutions.</p>
+                            <h4>CONTACT US</h4>
+                            <p><a href="mailto:info@sifrventures.com">info@sifrventures.com</a></p>
+                        </div>
+                    </div>
+                    <div class="col-lg-6 ps-0">
+                        <div class="row">
+                            <div class="col-6">
+                                <ul class="footer-menu">
+                                    <li><a href="index.html">Blog</a></li>
+                                    <li><a href="../index.html#contact">Contact</a></li>
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="footer-rights">
+                    <p>Copyright &copy; 2026 <a href="../index.html">Sifr Ventures</a> All rights reserved</p>
+                </div>
+            </div>
+        </div>
+    </footer>
+
+    <script src="../js/bootstrap.bundle.min.js" defer></script>
+
+</body>
+</html>
