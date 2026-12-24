@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="A public API on a trading or logistics marketplace will be retried by clients you do not control. Postgres can make that boring if you design for it on day one.">
+    <title>Idempotency Keys and the Outbox: Making a Marketplace Order API Safe to Retry | Sifr Ventures Blog</title>
+    <link rel="canonical" href="https://www.sifrventures.com/blog/idempotent-order-api-postgres-marketplaces.html">
+    <meta property="og:title" content="Idempotency Keys and the Outbox: Making a Marketplace Order API Safe to Retry | Sifr Ventures">
+    <meta property="og:description" content="A public API on a trading or logistics marketplace will be retried by clients you do not control. Postgres can make that boring if you design for it on day one.">
+    <meta property="og:type" content="article">
+    <meta property="og:url" content="https://www.sifrventures.com/blog/idempotent-order-api-postgres-marketplaces.html">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,100..900&display=swap">
+    <link href="../css/bootstrap.css" rel="stylesheet">
+    <link href="../css/styles.css" rel="stylesheet">
+    <link href="../css/blog.css" rel="stylesheet">
+    <link rel="icon" href="../images/favicon.png" type="image/x-icon">
+
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "BlogPosting",
+      "headline": "Idempotency Keys and the Outbox: Making a Marketplace Order API Safe to Retry",
+      "description": "A public API on a trading or logistics marketplace will be retried by clients you do not control. Postgres can make that boring if you design for it on day one.",
+      "image": "https://www.sifrventures.com/images/og-image.jpg",
+      "datePublished": "2026-12-24T00:00:00+01:00",
+      "author": {
+        "@type": "Organization",
+        "name": "Sifr Ventures",
+        "url": "https://www.sifrventures.com"
+      },
+      "publisher": {
+        "@type": "Organization",
+        "name": "Sifr Ventures",
+        "url": "https://www.sifrventures.com"
+      }
+    }
+    </script>
+
+</head>
+<body>
+
+    <header>
+        <div class="container">
+            <div class="nav-inner">
+                <nav class="navbar navbar-expand-lg navbar-light">
+                    <a class="navbar-brand" href="../index.html"><img src="../images/logo.png" alt="Sifr Ventures" width="132" height="40"></a>
+                    <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+                        <span class="menu-icon"></span>
+                    </button>
+                    <div class="collapse navbar-collapse" id="navbarNav">
+                        <ul class="navbar-nav ms-auto">
+                            <li class="nav-item"><a class="nav-link" href="index.html">Blog</a></li>
+                            <li class="nav-item"><a class="btn btn-primary btn-lg" href="../index.html#contact">Contact us</a></li>
+                        </ul>
+                    </div>
+                </nav>
+            </div>
+        </div>
+    </header>
+
+    <section class="blog-post">
+        <div class="container">
+            <div class="blog-post-inner">
+                <a href="index.html" class="blog-back">&larr; All posts</a>
+                <div class="blog-post-header">
+                    <div class="blog-date">December 24, 2026</div>
+                    <h1>Idempotency Keys and the Outbox: Making a Marketplace Order API Safe to Retry</h1>
+                    
+                </div>
+                <div class="blog-content">
+                    <p><em>A public API on a trading or logistics marketplace will be retried by clients you do not control. Postgres can make that boring if you design for it on day one.</em></p>
+<p><em>Draft created 2026-12-24. Vertical alignment: marketplace, trading and fintech platforms (active Email-2/3 sequences). Context: December funding in energy trading and agentic AI platforms.</em></p>
+<p>A partner integration times out on <code>POST /orders</code>. Their client library retries, as good libraries do. Your first request had in fact succeeded, so your counterparty now holds two identical orders and an exposure nobody intended. Support spends a day unwinding it, and the partner&rsquo;s engineer wonders aloud whether your API is production-grade.</p>
+<p>This happens on any marketplace that opens a public API: OTC trading, freight, construction logistics, lending. As soon as external systems or AI agents call your write endpoints, retries stop being an edge case and become the normal traffic shape.</p>
+<h2>The Problem</h2>
+<p>Three failure modes show up in the first months of a public order API:</p>
+<ol>
+<li><strong>Duplicate creation.</strong> Client timeout, retry, two rows. The network gives you at-least-once delivery whether you like it or not.</li>
+<li><strong>Lost events.</strong> The order commits, then the process dies before the webhook or message is published. The counterparty never hears about it. The inverse is worse: you publish, then the transaction rolls back, and downstream systems act on an order that does not exist.</li>
+<li><strong>Concurrent mutation.</strong> Two clients amend or cancel the same order at the same moment. Last write wins, silently, and the audit trail shows a state that never existed.</li>
+</ol>
+<p>Teams usually fix these one at a time, under pressure, each with a different mechanism. By the third fix the codebase has three half-overlapping ideas of what &ldquo;exactly once&rdquo; means.</p>
+<h2>What We&rsquo;ve Seen</h2>
+<p>A common pattern at growth-stage marketplaces: the order service was built for a first-party web frontend, where the UI disables the submit button and a duplicate is a rare accident. The API came later, bolted onto the same handlers. Duplicate detection ended up as a query on &ldquo;same counterparty, same instrument, same quantity, last 60 seconds&rdquo;, which is both wrong (legitimate repeat orders get rejected) and incomplete (a retry after 61 seconds sails through).</p>
+<p>When we embed engineers into a team like this, the first useful contribution is rarely a new feature. It is replacing three ad hoc mechanisms with one explicit one, behind a test suite that kills the process at every awkward moment. That work is well scoped, it is mostly PostgreSQL and a service framework such as NestJS or FastAPI, and it pays off the first time a partner&rsquo;s network blips.</p>
+<h2>The Approach</h2>
+<p>Three small pieces, all in the same database transaction as the business write.</p>
+<h3>1. Idempotency keys, stored and enforced by the database</h3>
+<p>Require an <code>Idempotency-Key</code> header on every mutating endpoint (the IETF HTTP API working group has an <code>Idempotency-Key</code> header draft, and Stripe popularized the pattern). Store it with a hash of the request body:</p>
+<div class="codehilite"><pre><span></span><code><span class="k">CREATE</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">idempotency_keys</span><span class="w"> </span><span class="p">(</span>
+<span class="w">  </span><span class="n">client_id</span><span class="w">     </span><span class="n">uuid</span><span class="w">        </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="k">key</span><span class="w">           </span><span class="nb">text</span><span class="w">        </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">request_hash</span><span class="w">  </span><span class="n">bytea</span><span class="w">       </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">status_code</span><span class="w">   </span><span class="nb">int</span><span class="p">,</span>
+<span class="w">  </span><span class="n">response_body</span><span class="w"> </span><span class="n">jsonb</span><span class="p">,</span>
+<span class="w">  </span><span class="n">created_at</span><span class="w">    </span><span class="n">timestamptz</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="w"> </span><span class="k">DEFAULT</span><span class="w"> </span><span class="n">now</span><span class="p">(),</span>
+<span class="w">  </span><span class="k">PRIMARY</span><span class="w"> </span><span class="k">KEY</span><span class="w"> </span><span class="p">(</span><span class="n">client_id</span><span class="p">,</span><span class="w"> </span><span class="k">key</span><span class="p">)</span>
+<span class="p">);</span>
+</code></pre></div>
+
+<p>Inside the order transaction, <code>INSERT ... ON CONFLICT DO NOTHING</code> on that table first. Three outcomes:</p>
+<ul>
+<li><strong>Inserted:</strong> proceed, and write the response into the row before commit.</li>
+<li><strong>Conflict, same hash, response present:</strong> return the stored response verbatim. The client sees the same 201 it would have seen the first time.</li>
+<li><strong>Conflict, different hash:</strong> return 422. The client reused a key for a different request, which is a bug on their side and should be loud.</li>
+</ul>
+<p>Scope the key to the client, not globally, or one partner can collide with another. Expire rows after a documented window (24 hours is common), and say so in your API docs.</p>
+<p>The subtle case is two concurrent requests with the same key. The second blocks on the primary key conflict until the first commits, then reads the stored response. That is the behaviour you want, and it comes from Postgres, not from application locking.</p>
+<h3>2. A transactional outbox for events</h3>
+<p>Never publish to Kafka, SNS or a webhook queue from inside the request handler. Write an <code>outbox</code> row in the same transaction as the order:</p>
+<div class="codehilite"><pre><span></span><code><span class="k">INSERT</span><span class="w"> </span><span class="k">INTO</span><span class="w"> </span><span class="n">outbox</span><span class="w"> </span><span class="p">(</span><span class="n">aggregate_id</span><span class="p">,</span><span class="w"> </span><span class="n">event_type</span><span class="p">,</span><span class="w"> </span><span class="n">payload</span><span class="p">)</span>
+<span class="k">VALUES</span><span class="w"> </span><span class="p">(</span><span class="err">$</span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;order.created&#39;</span><span class="p">,</span><span class="w"> </span><span class="err">$</span><span class="mi">2</span><span class="p">);</span>
+</code></pre></div>
+
+<p>A separate relay process reads unpublished rows and delivers them, marking them done afterwards. Poll with <code>SELECT ... FOR UPDATE SKIP LOCKED</code> so several relay workers can run without double-claiming. Delivery to consumers is then at-least-once, so give every event a stable <code>event_id</code> and say plainly in your docs that consumers must deduplicate on it. You have moved the duplicate problem to a place where it is cheap to solve: a unique constraint on the consumer side.</p>
+<p>Logical decoding (Debezium, or Postgres <code>pgoutput</code>) is a fine alternative to polling once volume justifies it. Start with polling. It is fewer moving parts and easy to reason about at 3 a.m.</p>
+<h3>3. Optimistic concurrency on mutable aggregates</h3>
+<p>Give each order a <code>version</code> integer. Amend and cancel endpoints take the expected version (as an <code>If-Match</code> ETag or a body field):</p>
+<div class="codehilite"><pre><span></span><code><span class="k">UPDATE</span><span class="w"> </span><span class="n">orders</span>
+<span class="k">SET</span><span class="w"> </span><span class="n">status</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">&#39;cancelled&#39;</span><span class="p">,</span><span class="w"> </span><span class="k">version</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">version</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">1</span>
+<span class="k">WHERE</span><span class="w"> </span><span class="n">id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="err">$</span><span class="mi">1</span><span class="w"> </span><span class="k">AND</span><span class="w"> </span><span class="k">version</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="err">$</span><span class="mi">2</span><span class="p">;</span>
+</code></pre></div>
+
+<p>Zero rows updated means someone got there first. Return 409 with the current state. Combined with an append-only <code>order_events</code> table, you can always answer &ldquo;what did this order look like at 14:03:12&rdquo;, which regulators and counterparties both eventually ask.</p>
+<h3>Test it by killing things</h3>
+<p>The mechanisms are simple. The confidence comes from tests that prove them:</p>
+<ul>
+<li>Send the same request 50 times concurrently and assert one row and 50 identical responses.</li>
+<li>Kill the process between the order commit and the relay delivery; assert the event still arrives after restart.</li>
+<li>Fire competing cancel and amend calls with the same version; assert exactly one wins.</li>
+</ul>
+<p>Run these in CI against a real Postgres container, not a mock. Most of the bugs live in the isolation semantics a mock does not have.</p>
+<h3>Where this matters more now</h3>
+<p>If AI agents will call your write endpoints, this stops being optional. Agents retry aggressively, re-plan after errors, and sometimes issue the same intent twice with slightly different wording. A write path that is safe under retry is the cheapest guardrail you can ship before you give an agent API credentials.</p>
+<h2>Key Takeaways</h2>
+<ul>
+<li>Treat every mutating endpoint as at-least-once from day one. Heuristic duplicate detection (&ldquo;same fields within 60 seconds&rdquo;) is wrong in both directions.</li>
+<li>Enforce idempotency with a primary key in Postgres, scoped per client and bound to a request hash, so concurrent retries serialize on the database rather than in application code.</li>
+<li>Use a transactional outbox instead of publishing in the handler, and tell consumers to deduplicate on <code>event_id</code>.</li>
+<li>Add a <code>version</code> column for optimistic concurrency, plus an append-only event table for audit.</li>
+<li>Prove it with kill-the-process and concurrency tests against real Postgres in CI.</li>
+</ul>
+                    
+                </div>
+                <div class="blog-post-footer">
+                    SifrVentures builds dedicated engineering teams for tech companies. Based in Berlin.
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <footer class="footer">
+        <div class="container">
+            <div class="footer-inner">
+                <div class="row">
+                    <div class="col-lg-6">
+                        <div class="footer-info">
+                            <img src="../images/footer-logo.png" alt="footer logo" width="238" height="72">
+                            <p>Empowering businesses through innovative remote tech talent solutions.</p>
+                            <h4>CONTACT US</h4>
+                            <p><a href="mailto:info@sifrventures.com">info@sifrventures.com</a></p>
+                        </div>
+                    </div>
+                    <div class="col-lg-6 ps-0">
+                        <div class="row">
+                            <div class="col-6">
+                                <ul class="footer-menu">
+                                    <li><a href="index.html">Blog</a></li>
+                                    <li><a href="../index.html#contact">Contact</a></li>
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="footer-rights">
+                    <p>Copyright &copy; 2026 <a href="../index.html">Sifr Ventures</a> All rights reserved</p>
+                </div>
+            </div>
+        </div>
+    </footer>
+
+    <script src="../js/bootstrap.bundle.min.js" defer></script>
+
+</body>
+</html>
