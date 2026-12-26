@@ -76,19 +76,19 @@
 <p>This is the observability gap in production AI backends. It is different from anything traditional monitoring tools were built to catch.</p>
 <h2>Why Standard APM Fails for LLM-Backed Services</h2>
 <p>HTTP response codes, p95 latency, and error rates describe the transport layer. For a REST endpoint serving cached data or querying a relational database, that is enough. For an LLM-backed feature, a 200 response tells you almost nothing about whether the system is working correctly.</p>
-<p>A 200 from OpenAI or Anthropic can mean: the model returned a valid response. It can also mean: the model silently truncated your input because it exceeded the context window and returned a coherent-but-incomplete answer. Or: the response is syntactically correct but output quality has shifted because someone updated the system prompt two weeks ago without an evaluation run.</p>
+<p>A 200 from OpenAI or Anthropic can mean: the model returned a valid response. It can also mean: your own client library or framework trimmed the input to fit the context window, and the model returned a coherent-but-incomplete answer to what was left. Or: the response is syntactically correct but output quality has shifted because someone updated the system prompt two weeks ago without an evaluation run.</p>
 <p>The failure modes that hit AI-native backends in production do not show up as error spikes on a Grafana dashboard. They show up as a slow erosion of output quality that accumulates over days until a user complains.</p>
 <h2>The Three Failure Modes</h2>
 <h3>Silent Context Truncation</h3>
-<p>Most LLM clients truncate inputs silently when they hit the model&rsquo;s context limit, or throw an exception that gets swallowed by a generic catch block. Your feature continues returning 200s, but the model is working from a partial view of the data. Depending on what gets cut, the output degrades in ways subtle enough to pass automated validation but wrong enough that attentive users notice. The truncation is systematic, predictable, and completely invisible to standard monitoring.</p>
+<p>The major provider APIs reject oversized requests with an error. The silence comes from the code around them: a framework that trims history to fit, or a generic catch block that swallows the error and carries on. Your feature continues returning 200s, but the model is working from a partial view of the data. Depending on what gets cut, the output degrades in ways subtle enough to pass automated validation but wrong enough that attentive users notice. The truncation is systematic, predictable, and completely invisible to standard monitoring.</p>
 <h3>Rate Limit Cascades</h3>
 <p>Token-per-minute limits are enforced per API key. At low traffic you will never hit them. At 200 concurrent users, a single high-traffic hour can push you into 429s that your retry logic converts into a thread-blocking cascade. If you are not tracking cumulative token consumption per minute per model, you have no signal before you hit the wall. By the time 429s appear in your error logs, you are already degraded.</p>
 <h3>Prompt Regression</h3>
 <p>Output quality is a function of three things: your prompt, your model version, and your input data distribution. All three change over time. Model providers update default behavior in minor versions. Engineers edit prompts without evaluation runs. Real user traffic exposes edge cases that your staging environment never did. Without a structured evaluation pipeline, prompt regressions surface as customer complaints rather than CI failures.</p>
-<h2>What We&rsquo;ve Seen</h2>
-<p>At one client running an AI-powered document processing feature, the backend was handling several hundred LLM calls per day across two providers. Standard monitoring showed nothing unusual. A code review surfaced a context overflow condition that had been silently truncating inputs for eleven days. No user had seen enough degraded outputs to raise a ticket, but the truncation was systematic for documents over a certain length.</p>
-<p>The fix took two hours: a tokenizer check before each API call, plus a hard rejection of requests that would overflow the context window. What was missing before the fix was a dashboard showing the distribution of input token counts per endpoint. That would have flagged the problem on day one.</p>
-<p>A second pattern: a provider-side model version bump. One team was pinned to <code>gpt-4-turbo</code> by alias, not by exact identifier. The provider&rsquo;s new default version had different formatting behavior for a structured JSON output schema the feature depended on. Schema validation failures started appearing in the retry logs. It took four hours to diagnose because there was no span attribute recording which exact model version had handled each call.</p>
+<h2>What It Looks Like</h2>
+<p>Take an AI-powered document processing feature handling several hundred LLM calls per day across two providers. Standard monitoring shows nothing unusual. Yet every document over a certain length is being trimmed before it reaches the model. No user has seen enough degraded output to raise a ticket, so it can go on for days.</p>
+<p>The fix is small: a tokenizer check before each API call, plus a hard rejection of requests that would overflow the context window. What is usually missing is a dashboard showing the distribution of input token counts per endpoint. That flags the problem on day one.</p>
+<p>A second pattern: a provider-side model version bump. A team is pinned to a model alias, not to an exact identifier. The provider&rsquo;s new default version formats a structured JSON output slightly differently, and schema validation failures start appearing in the retry logs. It is slow to diagnose when no span attribute records which exact model version handled each call.</p>
 <h2>The Instrumentation Stack</h2>
 <p>Standard APM covers infrastructure observability. AI-native backends need a second layer on top of it. Four components cover the surface area.</p>
 <h3>1. Structured OpenTelemetry Spans on Every LLM Call</h3>
@@ -131,8 +131,9 @@
 <div class="codehilite"><pre><span></span><code><span class="c1"># Prometheus alert rule</span>
 <span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">alert</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">LLMTokenBudgetHigh</span>
 <span class="w">  </span><span class="nt">expr</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">|</span>
-<span class="w">    </span><span class="no">sum(rate(llm_tokens_total[1m])) by (api_key, model)</span>
-<span class="w">    </span><span class="no">&gt; 0.70 * on(api_key) llm_tpm_limit</span>
+<span class="w">    </span><span class="no">sum by (api_key, model) (rate(llm_tokens_total[1m])) * 60</span>
+<span class="w">    </span><span class="no">/ on(api_key) group_left() llm_tpm_limit</span>
+<span class="w">    </span><span class="no">&gt; 0.70</span>
 <span class="w">  </span><span class="nt">for</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">2m</span>
 <span class="w">  </span><span class="nt">annotations</span><span class="p">:</span>
 <span class="w">    </span><span class="nt">summary</span><span class="p">:</span><span class="w"> </span><span class="s">&quot;Token</span><span class="nv"> </span><span class="s">budget</span><span class="nv"> </span><span class="s">at</span><span class="nv"> </span><span class="s">{{</span><span class="nv"> </span><span class="s">$value</span><span class="nv"> </span><span class="s">|</span><span class="nv"> </span><span class="s">humanizePercentage</span><span class="nv"> </span><span class="s">}}</span><span class="nv"> </span><span class="s">for</span><span class="nv"> </span><span class="s">{{</span><span class="nv"> </span><span class="s">$labels.model</span><span class="nv"> </span><span class="s">}}&quot;</span>
@@ -141,7 +142,7 @@
 <p>The 70% threshold is not arbitrary. At 70%, you have runway to respond before degradation starts. At 90%, you are already mid-cascade.</p>
 <h3>3. Exact Model Version Pinning</h3>
 <p>Pin to exact model identifiers, not aliases. <code>gpt-4o-2024-08-06</code> not <code>gpt-4o</code>. When you upgrade, do it in a PR with a structured evaluation run in CI. Treat model upgrades like dependency upgrades: deliberate, reviewed, gated on test results.</p>
-<p>This is the lowest-effort, highest-leverage change most AI-native teams can make this week. Add one line to your model config, and the four-hour diagnosis of &ldquo;why did output quality shift&rdquo; becomes a one-minute log query.</p>
+<p>This is the lowest-effort, highest-leverage change most AI-native teams can make this week. Add one line to your model config, and the slow diagnosis of &ldquo;why did output quality shift&rdquo; becomes a one-minute log query.</p>
 <h3>4. Evaluation Pipeline in CI</h3>
 <p>For any feature where output quality matters — which is most LLM features — run structured evaluations against a held-out test set as part of your deployment pipeline. Langfuse integrates directly into most AI backends and can gate deployments on score thresholds.</p>
 <div class="codehilite"><pre><span></span><code><span class="c1">// Langfuse trace for evaluation tracking (TypeScript)</span>
@@ -160,7 +161,7 @@
 <p>The evaluation test set does not need to be large. Twenty to thirty representative inputs with labeled expected outputs catches the vast majority of regressions in our experience. The effort to build it is one day. The effort to maintain it is twenty minutes per sprint, when new edge cases surface from production traffic and get added to the set.</p>
 <h2>The Engineering Cost</h2>
 <p>Getting this stack in place takes one backend engineer two to three days, assuming they have shipped LLM features in production before. OpenTelemetry setup is the longest part. Prometheus alerts and Langfuse integration each take a few hours once the spans are flowing.</p>
-<p>The alternative is discovering these failure modes after they have been running silently for a week. That is a four-hour diagnosis, a customer apology, and a post-mortem. Every team we have worked with that shipped this observability stack before their first production incident has been glad they did. Every team that shipped it after their first production incident has said the same thing.</p>
+<p>The alternative is discovering these failure modes after they have been running silently for a week. That is a four-hour diagnosis, a customer apology, and a post-mortem. It is far cheaper to have this stack in place before the first production incident than after it.</p>
 <h2>Key Takeaways</h2>
 <ul>
 <li>Standard APM covers transport-layer health. The three AI-specific failure modes — silent context truncation, rate limit cascades, and prompt regression — each require dedicated instrumentation.</li>

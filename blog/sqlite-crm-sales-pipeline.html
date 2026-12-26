@@ -108,23 +108,23 @@
 <h2>The Architecture: Markdown First, SQLite Second</h2>
 <p>The source of truth is a directory of markdown files:</p>
 <div class="codehilite"><pre><span></span><code>crm/leads/
-├── taktile/
+├── example-co/
 │   └── profile.md
-├── parloa/
+├── sample-gmbh/
 │   └── profile.md
-├── cosuno/
+├── demo-ag/
 │   └── profile.md
 └── ... (51 leads)
 
 outreach/drafts/
-├── taktile.md              # Email draft
-├── taktile.approved        # Approval marker
-├── taktile.email-1-sent    # Contains date: &quot;2026-03-10&quot;
-├── taktile.email-2-sent    # Contains date: &quot;2026-03-13&quot;
+├── example-co.md              # Email draft
+├── example-co.approved        # Approval marker
+├── example-co.email-1-sent    # Contains date: &quot;2026-03-10&quot;
+├── example-co.email-2-sent    # Contains date: &quot;2026-03-13&quot;
 └── ...
 </code></pre></div>
 
-<p>Each lead is a directory with a <code>profile.md</code> file. Each outreach action is a marker file in <code>outreach/drafts/</code>. The marker files are deliberately dumb: <code>taktile.approved</code> is an empty file whose existence means &ldquo;approved.&rdquo; <code>taktile.email-1-sent</code> contains a single line with the date the email was sent.</p>
+<p>Each lead is a directory with a <code>profile.md</code> file. Each outreach action is a marker file in <code>outreach/drafts/</code>. The marker files are deliberately dumb: <code>example-co.approved</code> is an empty file whose existence means &ldquo;approved.&rdquo; <code>example-co.email-1-sent</code> contains a single line with the date the email was sent.</p>
 <p>A sync script (<code>sync.py</code>) runs after every pipeline execution. It parses all markdown profiles and marker files, then upserts everything into SQLite. The database has four tables:</p>
 <div class="codehilite"><pre><span></span><code><span class="k">CREATE</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">leads</span><span class="w"> </span><span class="p">(</span>
 <span class="w">    </span><span class="n">slug</span><span class="w"> </span><span class="nb">TEXT</span><span class="w"> </span><span class="k">PRIMARY</span><span class="w"> </span><span class="k">KEY</span><span class="p">,</span>
@@ -179,10 +179,10 @@ outreach/drafts/
 <h2>Why Markdown Is the Source of Truth</h2>
 <p>The agents are the primary users of the CRM. They create leads, score them, write outreach drafts, and update statuses. Every one of these operations is a file write.</p>
 <p>When the SDR agent creates a new lead, it writes a <code>profile.md</code> with structured fields:</p>
-<div class="codehilite"><pre><span></span><code><span class="gh"># Taktile</span>
+<div class="codehilite"><pre><span></span><code><span class="gh"># Example Co</span>
 
 <span class="gu">## Overview</span>
-<span class="k">-</span><span class="w"> </span><span class="gs">**Website:**</span> https://taktile.com
+<span class="k">-</span><span class="w"> </span><span class="gs">**Website:**</span> https://example-co.com
 <span class="k">-</span><span class="w"> </span><span class="gs">**Industry:**</span> Fintech / Decision Intelligence
 <span class="k">-</span><span class="w"> </span><span class="gs">**Size:**</span> 51-200
 <span class="k">-</span><span class="w"> </span><span class="gs">**Location:**</span> Berlin, Germany
@@ -207,7 +207,7 @@ outreach/drafts/
 </code></pre></div>
 
 <p>This file is simultaneously the agent&rsquo;s output, the human-readable record, and the sync source. There is no translation layer between what the agent produces and what the system stores. The agent writes markdown because that is what LLMs produce naturally. The system reads markdown because that is what the sync script parses.</p>
-<p>Git history provides a complete audit trail. Every field change is a commit. You can run <code>git log --follow crm/leads/taktile/profile.md</code> and see every score update, stage change, and profile enrichment with timestamps and diffs.</p>
+<p>Git history provides a complete audit trail. Every field change is a commit. You can run <code>git log --follow crm/leads/example-co/profile.md</code> and see every score update, stage change, and profile enrichment with timestamps and diffs.</p>
 <p>If we stored lead data in a database directly, agents would need to execute SQL inserts and updates. That means SQL in prompts, connection handling, error recovery for failed transactions, and a database client dependency. Markdown eliminates all of this. The agent writes a file. Done.</p>
 <h2>sync.py: The Translation Layer</h2>
 <p>The sync script is 250 lines of Python that does three things: parse lead profiles, parse outreach markers, and upsert everything into SQLite.</p>
@@ -266,7 +266,7 @@ outreach/drafts/
 <span class="p">]</span>
 </code></pre></div>
 
-<p>The marker file <code>taktile.email-2-sent</code> becomes a row in <code>outreach_events</code> with <code>lead_slug='taktile'</code>, <code>event_type='email_2_sent'</code>, and <code>event_date='2026-03-13'</code>. This table is what makes queries like &ldquo;which leads have received Email 1 but not Email 2, and it has been 3+ days?&rdquo; possible.</p>
+<p>The marker file <code>example-co.email-2-sent</code> becomes a row in <code>outreach_events</code> with <code>lead_slug='example-co'</code>, <code>event_type='email_2_sent'</code>, and <code>event_date='2026-03-13'</code>. This table is what makes queries like &ldquo;which leads have received Email 1 but not Email 2, and it has been 3+ days?&rdquo; possible.</p>
 <h2>Query Patterns</h2>
 <p>The database enables four categories of queries that markdown cannot answer efficiently.</p>
 <p><strong>Follow-up scheduling.</strong> &ldquo;Which leads received Email 1 more than three days ago but have not received Email 2?&rdquo; This requires joining <code>leads</code> with <code>outreach_events</code>, filtering by event type and date arithmetic. In markdown, you would need to scan every marker file, parse dates, and cross-reference. In SQLite, it is a single query.</p>
@@ -288,8 +288,8 @@ outreach/drafts/
 
 | Company | Score | Last Email | Next Due |
 |---------|-------|------------|----------|
-| Taktile | 75 | Email 2 (Mar 13) | Email 3 (Mar 16) |
-| Parloa | 68 | Email 1 (Mar 13) | Email 2 (Mar 16) |
+| Example Co | 75 | Email 2 (Mar 13) | Email 3 (Mar 16) |
+| Sample GmbH | 68 | Email 1 (Mar 13) | Email 2 (Mar 16) |
 </code></pre></div>
 
 <p>This file exists purely for human consumption. It is a rendered view of the database. If it gets corrupted or deleted, the next sync regenerates it.</p>
@@ -330,7 +330,7 @@ outreach/drafts/
 <summary class="faq-question">How do you handle schema changes?</summary>
 <div class="faq-answer"><p>Delete the database file and run <code>sync.py</code>. The schema is defined in <code>init_db()</code> using <code>CREATE TABLE IF NOT EXISTS</code>. A full rebuild from markdown takes under five seconds. We do not use migration frameworks. The database is disposable.</p>
 <hr />
-<p><em><a href="https://sifrventures.com">SifrVentures</a> builds dedicated engineering teams for tech companies. Based in Berlin. <a href="https://sifrventures.com/how-we-work">Learn how we work</a> | <a href="https://sifrventures.com/blog">Read more on our blog</a></em></p></div>
+<p><em><a href="https://sifrventures.com">SifrVentures</a> builds dedicated engineering teams for tech companies. Based in Berlin. <a href="https://www.sifrventures.com/engineering-team-augmentation.html">Learn how we work</a> | <a href="https://sifrventures.com/blog">Read more on our blog</a></em></p></div>
 </details>
 </div>
                 </div>

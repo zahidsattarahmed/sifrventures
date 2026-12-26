@@ -108,7 +108,7 @@
 <li>When <code>valid_until</code> passes without a renewal, write NULL at your priority. The building falls back to its own schedule. A cloud outage degrades to &ldquo;no savings&rdquo;, not &ldquo;stuck setpoint&rdquo;.</li>
 </ol>
 <p>Pick the lease length to be a small multiple of the control cycle. With a 10-minute cycle, 15 to 20 minutes tolerates one missed cycle and fails safe on the second.</p>
-<p>On the server side, keep the intent table append-only, with a unique key per <code>(point, decision_id)</code> so a retried job cannot issue a second lease. This is the same idea we use in our own outreach tooling, where the sender checks a marker file per lead and email step before every send and the model never decides whether something already went out. Physical systems need the identical property with a stronger store behind it.</p>
+<p>On the server side, keep the intent table append-only, with a unique key per <code>(point, decision_id)</code> so a retried job cannot issue a second lease. The model never decides whether something already went out; the store does.</p>
 <h2>Log decisions so a guarantee can be audited</h2>
 <p>Store, per decision: the sensor snapshot the planner saw, the weather forecast version, the model or policy version, the proposed and the clamped value, and the readback. In Postgres this is a row of a few hundred bytes plus a <code>jsonb</code> blob, and at the fleet size above it adds up to low double-digit GB per month before compression. Cheap compared with an unresolved savings dispute.</p>
 <p>Run new policies in shadow mode first. The planner computes and logs a decision, the gateway applies nothing, and you compare against what the incumbent schedule did. Promote per building, not per release.</p>

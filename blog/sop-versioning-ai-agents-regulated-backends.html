@@ -72,7 +72,6 @@
                 </div>
                 <div class="blog-content">
                     <p><em>In regulated industries, an agent answer is only defensible if you can prove which rules were in force when it ran.</em></p>
-<p><strong>Draft created:</strong> 2026-12-03 | <strong>Status:</strong> Draft, pending partner review | <strong>Vertical alignment (E14):</strong> regulated-industry AI SaaS (pharma/life sciences compliance, research-integrity tooling); no Email-2/3 sequences are active this week, so aligned to the 2026-12-03 market intel instead</p>
 <p>An agent tells a quality manager that a deviation on a batch record needs escalation, citing the cleaning procedure. Six weeks later an auditor asks which revision of that procedure the agent read, and whether it was the revision in force on the day of the batch. Most teams building agents on top of controlled documents cannot answer. The vector index holds whatever was last embedded, and the answer was never tied to a version.</p>
 <h2>Retrieval over controlled documents has a time dimension most RAG stacks ignore</h2>
 <p>A typical retrieval pipeline chunks documents, embeds them, and returns the top-k nearest chunks. That works for a wiki. It breaks for SOPs, work instructions and policy documents, because those are versioned, approved, and effective-dated. Revision 7 of a procedure is valid from one date to another, and a record created inside that window must be judged against revision 7 even if revision 9 exists today.</p>

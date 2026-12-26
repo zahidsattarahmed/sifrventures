@@ -72,7 +72,6 @@
                 </div>
                 <div class="blog-content">
                     <p><em>Exposing payment endpoints through MCP takes a week. Deciding what an agent is allowed to do with them takes the real engineering.</em></p>
-<p><strong>Created:</strong> 2026-11-12 | <strong>Status:</strong> Draft, pending partner review | <strong>Vertical:</strong> Fintech / B2B payments (CMO intel 2026-11-12)</p>
 <p>A fintech with a clean REST API can wrap it in an MCP server in a few days. The tool list looks right, the demo works, and a customer&rsquo;s agent pays an invoice on the first try. Then the security review asks one question: when the agent calls <code>create_payment</code>, whose authority is it using, and what stops it from paying the wrong supplier twice?</p>
 <p>Most teams discover they have no answer. Their API was built for a human behind a session or a backend service with an API key. Neither model describes software that acts on behalf of a user, makes its own decisions about what to call, and retries when it gets confused.</p>
 <h2>Your existing API key model grants too much and records too little</h2>

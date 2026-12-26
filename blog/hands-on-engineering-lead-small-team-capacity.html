@@ -78,8 +78,8 @@
 <p>A hands-on lead with a small team has four jobs competing for the same hours: writing code, reviewing code, management (hiring, 1:1s, planning), and operations (incidents, deploys, vendor questions). On a team that size, each of those jobs is a single point of failure, and the lead holds all of them.</p>
 <p>The failure mode is queueing, not laziness. Review latency is the clearest symptom. If every pull request needs the lead&rsquo;s approval and the lead is in interviews three afternoons a week, median time-to-merge drifts from hours to days. Engineers respond by batching more work into each PR, which makes reviews slower still. Cycle time grows while everyone looks busy.</p>
 <p>DORA&rsquo;s research has said the same thing for years: lead time for changes and deployment frequency are linked to small batch size and fast feedback, and teams that lose them rarely recover through effort alone. A small team has no slack to absorb a slow loop.</p>
-<h2>What We&rsquo;ve Seen</h2>
-<p>Across the teams we have built and embedded engineers into, the pattern repeats in funded SaaS companies at the stage where the first engineering leader arrives. The lead is strong, the team is capable, and the system quietly depends on the lead&rsquo;s calendar.</p>
+<h2>A Common Pattern</h2>
+<p>The pattern is familiar in funded SaaS companies at the stage where the first engineering leader arrives. The lead is strong, the team is capable, and the system quietly depends on the lead&rsquo;s calendar.</p>
 <p>A common version: one service holds the core domain logic, the lead wrote most of it, and every change touching it waits for them. Another: production deploys are manual, so releases happen when the lead has a free hour. A third: nobody but the lead has ever run an incident end to end, so every page escalates upward.</p>
 <p>None of these are people problems. They are single points of failure that the org chart hides, because the lead is competent enough to keep covering for them.</p>
 <h2>The Approach</h2>
@@ -99,7 +99,7 @@
 <p><strong>6. Protect maker time with a calendar rule.</strong> Interviews and 1:1s go into two fixed blocks a week. The lead&rsquo;s code contributions should be on the roadmap&rsquo;s non-critical path: tooling, spikes, or a well-bounded feature. If the lead is also the critical path for a delivery date, the date is at risk, whatever the plan says.</p>
 <h3>Then decide what to hire</h3>
 <p>After these changes, the remaining queue is the real capacity gap, and it is usually specific. If the pile left is product features in an existing stack, you need engineers fluent in that stack from the first sprint. If it is deploy, observability and cloud cost, you need platform skills. If it is tests and migration work, you need someone comfortable in an unglamorous codebase. This is where we come in: we hire for the stack you name and embed engineers into your repo, your review rules, and your on-call rotation, so the process work above makes them productive within weeks instead of making them one more person waiting for the lead.</p>
-<p>Hiring before the process work usually fails the other way. New engineers join a team whose loop is already slow, and they inherit the queue. We have seen added headcount lower the per-engineer throughput for a quarter for exactly this reason.</p>
+<p>Hiring before the process work usually fails the other way. New engineers join a team whose loop is already slow, and they inherit the queue. Added headcount can lower per-engineer throughput for a while for exactly this reason.</p>
 <h2>Key Takeaways</h2>
 <ul>
 <li>Measure median time to first review. If it is more than a working day, the lead is a queue, and no amount of hiring fixes that.</li>

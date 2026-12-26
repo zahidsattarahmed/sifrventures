@@ -79,7 +79,7 @@
 <p>The gap matters more now than it did three years ago. The CJEU&rsquo;s SCHUFA ruling (C-634/21, December 2023) held that producing a credit score can itself count as an automated decision under GDPR Article 22 when a lender relies on it heavily. For natural persons, including sole traders, that brings explanation and human-review obligations. The EU AI Act lists creditworthiness assessment of natural persons as a high-risk use case in Annex III. And DORA (Regulation 2022/2554, applicable since January 2025) pushes financial entities and their ICT providers toward demonstrable control over change management and incident reconstruction.</p>
 <p>None of these regulations prescribe a schema. All of them are easier to satisfy if any past decision can be reconstructed on demand.</p>
 <h2>What we see when lending teams hit this wall</h2>
-<p>In the fintech backends we have worked on or reviewed, the failure mode is consistent. Rules live in three places: code, a database table that ops edits, and a third-party decisioning tool. Nobody can say which version ran for a given application. Bureau and bank-data responses are fetched at decision time and discarded after the score is computed. When a regulator, an auditor or a funding partner asks for reconstruction, an engineer spends days piecing it together from application logs, and the answer is &ldquo;probably this.&rdquo;</p>
+<p>The usual failure mode is easy to describe. Rules live in three places: code, a database table that ops edits, and a third-party decisioning tool. Nobody can say which version ran for a given application. Bureau and bank-data responses are fetched at decision time and discarded after the score is computed. When a regulator, an auditor or a funding partner asks for reconstruction, an engineer spends days piecing it together from application logs, and the answer is &ldquo;probably this.&rdquo;</p>
 <p>The second symptom shows up in engineering velocity. Teams become afraid to change rules because they cannot tell what a change would have done to historical applications. A rules change is shipped on a Friday with a prayer instead of a diff.</p>
 <p>Both symptoms have the same cause, and the fix is not exotic.</p>
 <h2>Make the evaluator pure, snapshot the inputs, version the rules</h2>
@@ -159,9 +159,6 @@ top<span class="w"> </span>reason<span class="w"> </span>codes<span class="w"> <
 <li>Decide retention per data class up front, so replayability does not collide with GDPR storage limitation.</li>
 <li>Use replay against historical inputs as the release gate for every rules change.</li>
 </ul>
-<hr />
-<p><em>SifrVentures builds dedicated engineering teams for tech companies. Based in Berlin.</em></p>
-<p><em>Draft created 2026-10-22 by the CTO agent. Pending partner review before publishing as a LinkedIn article.</em></p>
                     
                 </div>
                 <div class="blog-post-footer">

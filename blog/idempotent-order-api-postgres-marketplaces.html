@@ -72,7 +72,6 @@
                 </div>
                 <div class="blog-content">
                     <p><em>A public API on a trading or logistics marketplace will be retried by clients you do not control. Postgres can make that boring if you design for it on day one.</em></p>
-<p><em>Draft created 2026-12-24. Vertical alignment: marketplace, trading and fintech platforms (active Email-2/3 sequences). Context: December funding in energy trading and agentic AI platforms.</em></p>
 <p>A partner integration times out on <code>POST /orders</code>. Their client library retries, as good libraries do. Your first request had in fact succeeded, so your counterparty now holds two identical orders and an exposure nobody intended. Support spends a day unwinding it, and the partner&rsquo;s engineer wonders aloud whether your API is production-grade.</p>
 <p>This happens on any marketplace that opens a public API: OTC trading, freight, construction logistics, lending. As soon as external systems or AI agents call your write endpoints, retries stop being an edge case and become the normal traffic shape.</p>
 <h2>The Problem</h2>
@@ -83,9 +82,9 @@
 <li><strong>Concurrent mutation.</strong> Two clients amend or cancel the same order at the same moment. Last write wins, silently, and the audit trail shows a state that never existed.</li>
 </ol>
 <p>Teams usually fix these one at a time, under pressure, each with a different mechanism. By the third fix the codebase has three half-overlapping ideas of what &ldquo;exactly once&rdquo; means.</p>
-<h2>What We&rsquo;ve Seen</h2>
+<h2>A Common Pattern</h2>
 <p>A common pattern at growth-stage marketplaces: the order service was built for a first-party web frontend, where the UI disables the submit button and a duplicate is a rare accident. The API came later, bolted onto the same handlers. Duplicate detection ended up as a query on &ldquo;same counterparty, same instrument, same quantity, last 60 seconds&rdquo;, which is both wrong (legitimate repeat orders get rejected) and incomplete (a retry after 61 seconds sails through).</p>
-<p>When we embed engineers into a team like this, the first useful contribution is rarely a new feature. It is replacing three ad hoc mechanisms with one explicit one, behind a test suite that kills the process at every awkward moment. That work is well scoped, it is mostly PostgreSQL and a service framework such as NestJS or FastAPI, and it pays off the first time a partner&rsquo;s network blips.</p>
+<p>In a team like this, the first useful contribution from a new engineer is rarely a new feature. It is replacing three ad hoc mechanisms with one explicit one, behind a test suite that kills the process at every awkward moment. That work is well scoped, it is mostly PostgreSQL and a service framework such as NestJS or FastAPI, and it pays off the first time a partner&rsquo;s network blips.</p>
 <h2>The Approach</h2>
 <p>Three small pieces, all in the same database transaction as the business write.</p>
 <h3>1. Idempotency keys, stored and enforced by the database</h3>
