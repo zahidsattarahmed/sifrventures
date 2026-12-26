@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="A lead who codes, reviews, hires and runs on-call has about one good day of leverage a week. Here is how to spend it.">
+    <title>The Hands-On Head of Engineering: Keeping a Small Team Shipping When the Lead Also Writes Code | Sifr Ventures Blog</title>
+    <link rel="canonical" href="https://www.sifrventures.com/blog/hands-on-engineering-lead-small-team-capacity.html">
+    <meta property="og:title" content="The Hands-On Head of Engineering: Keeping a Small Team Shipping When the Lead Also Writes Code | Sifr Ventures">
+    <meta property="og:description" content="A lead who codes, reviews, hires and runs on-call has about one good day of leverage a week. Here is how to spend it.">
+    <meta property="og:type" content="article">
+    <meta property="og:url" content="https://www.sifrventures.com/blog/hands-on-engineering-lead-small-team-capacity.html">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,100..900&display=swap">
+    <link href="../css/bootstrap.css" rel="stylesheet">
+    <link href="../css/styles.css" rel="stylesheet">
+    <link href="../css/blog.css" rel="stylesheet">
+    <link rel="icon" href="../images/favicon.png" type="image/x-icon">
+
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "BlogPosting",
+      "headline": "The Hands-On Head of Engineering: Keeping a Small Team Shipping When the Lead Also Writes Code",
+      "description": "A lead who codes, reviews, hires and runs on-call has about one good day of leverage a week. Here is how to spend it.",
+      "image": "https://www.sifrventures.com/images/og-image.jpg",
+      "datePublished": "2026-12-17T00:00:00+01:00",
+      "author": {
+        "@type": "Organization",
+        "name": "Sifr Ventures",
+        "url": "https://www.sifrventures.com"
+      },
+      "publisher": {
+        "@type": "Organization",
+        "name": "Sifr Ventures",
+        "url": "https://www.sifrventures.com"
+      }
+    }
+    </script>
+
+</head>
+<body>
+
+    <header>
+        <div class="container">
+            <div class="nav-inner">
+                <nav class="navbar navbar-expand-lg navbar-light">
+                    <a class="navbar-brand" href="../index.html"><img src="../images/logo.png" alt="Sifr Ventures" width="132" height="40"></a>
+                    <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+                        <span class="menu-icon"></span>
+                    </button>
+                    <div class="collapse navbar-collapse" id="navbarNav">
+                        <ul class="navbar-nav ms-auto">
+                            <li class="nav-item"><a class="nav-link" href="index.html">Blog</a></li>
+                            <li class="nav-item"><a class="btn btn-primary btn-lg" href="../index.html#contact">Contact us</a></li>
+                        </ul>
+                    </div>
+                </nav>
+            </div>
+        </div>
+    </header>
+
+    <section class="blog-post">
+        <div class="container">
+            <div class="blog-post-inner">
+                <a href="index.html" class="blog-back">&larr; All posts</a>
+                <div class="blog-post-header">
+                    <div class="blog-date">December 17, 2026</div>
+                    <h1>The Hands-On Head of Engineering: Keeping a Small Team Shipping When the Lead Also Writes Code</h1>
+                    
+                </div>
+                <div class="blog-content">
+                    <p><em>A lead who codes, reviews, hires and runs on-call has about one good day of leverage a week. Here is how to spend it.</em></p>
+<p>You hired a Head of Engineering who is &ldquo;hands-on&rdquo;. The job post said so, the salary band assumed it, and the team is small enough that it is true. Six months later the lead is the review bottleneck, the on-call escalation point, the interviewer for every candidate, and the author of the one service nobody else dares to touch. Roadmap items slip, and each slip has a different plausible cause.</p>
+<p>This is a capacity problem with a specific shape. It is fixable with process before you spend on headcount, and it tells you exactly what kind of headcount to add afterwards.</p>
+<h2>The Problem</h2>
+<p>A hands-on lead with a small team has four jobs competing for the same hours: writing code, reviewing code, management (hiring, 1:1s, planning), and operations (incidents, deploys, vendor questions). On a team that size, each of those jobs is a single point of failure, and the lead holds all of them.</p>
+<p>The failure mode is queueing, not laziness. Review latency is the clearest symptom. If every pull request needs the lead&rsquo;s approval and the lead is in interviews three afternoons a week, median time-to-merge drifts from hours to days. Engineers respond by batching more work into each PR, which makes reviews slower still. Cycle time grows while everyone looks busy.</p>
+<p>DORA&rsquo;s research has said the same thing for years: lead time for changes and deployment frequency are linked to small batch size and fast feedback, and teams that lose them rarely recover through effort alone. A small team has no slack to absorb a slow loop.</p>
+<h2>What We&rsquo;ve Seen</h2>
+<p>Across the teams we have built and embedded engineers into, the pattern repeats in funded SaaS companies at the stage where the first engineering leader arrives. The lead is strong, the team is capable, and the system quietly depends on the lead&rsquo;s calendar.</p>
+<p>A common version: one service holds the core domain logic, the lead wrote most of it, and every change touching it waits for them. Another: production deploys are manual, so releases happen when the lead has a free hour. A third: nobody but the lead has ever run an incident end to end, so every page escalates upward.</p>
+<p>None of these are people problems. They are single points of failure that the org chart hides, because the lead is competent enough to keep covering for them.</p>
+<h2>The Approach</h2>
+<p>Be explicit about where the lead&rsquo;s hours go, then remove the lead from the paths that do not need them. In rough order of return:</p>
+<p><strong>1. Make review a distributed job, with a rule.</strong> Adopt CODEOWNERS with at least two owners per area, and require one approval from any owner, not the lead. The lead reviews architecture-affecting changes only. In GitHub:</p>
+<div class="codehilite"><pre><span></span><code><span class="err">#</span><span class="w"> </span><span class="p">.</span><span class="n">github</span><span class="o">/</span><span class="n">CODEOWNERS</span>
+<span class="o">/</span><span class="n">services</span><span class="o">/</span><span class="n">billing</span><span class="o">/</span><span class="w">    </span><span class="nv">@org</span><span class="o">/</span><span class="n">billing</span><span class="o">-</span><span class="n">owners</span>
+<span class="o">/</span><span class="n">services</span><span class="o">/</span><span class="n">ingest</span><span class="o">/</span><span class="w">     </span><span class="nv">@org</span><span class="o">/</span><span class="n">ingest</span><span class="o">-</span><span class="n">owners</span>
+<span class="o">/</span><span class="n">infra</span><span class="o">/</span><span class="w">               </span><span class="nv">@org</span><span class="o">/</span><span class="n">platform</span><span class="o">-</span><span class="n">owners</span>
+</code></pre></div>
+
+<p>Set a team norm of first review within a working day, and measure it. A small script over the GitHub API that reports median time to first review per week is enough. If the number is above a day, that is your bottleneck, not a feeling.</p>
+<p><strong>2. Cap work in progress.</strong> Two or three people can only hold so much. A limit of one active PR per engineer plus one in review forces unfinished work to finish. It feels slower for a week and is faster by the third.</p>
+<p><strong>3. Automate the deploy path before anything else.</strong> If release requires a person with a specific laptop or a specific memory, fix that first. A GitHub Actions pipeline that runs tests, builds an image, and deploys to staging on merge, with a one-click promotion to production, removes the lead from the most common interrupt. Add feature flags (a simple table or an off-the-shelf tool such as Unleash) so that merging and releasing are separate decisions. Trunk-based development with short-lived branches goes naturally with this.</p>
+<p><strong>4. Write the decision down once.</strong> Short architecture decision records (a page each, in the repo) turn &ldquo;ask the lead why we did it this way&rdquo; into a link. Start with the three questions the lead gets asked most often. Ten ADRs after a quarter is a good result.</p>
+<p><strong>5. Rotate on-call and run one game day.</strong> Even with a handful of engineers, a weekly rotation with a runbook for the five most likely failures spreads incident knowledge. Run a staged failure (kill a database replica in staging, expire a certificate) once, with the lead observing and not driving. You will find the runbook gaps cheaply.</p>
+<p><strong>6. Protect maker time with a calendar rule.</strong> Interviews and 1:1s go into two fixed blocks a week. The lead&rsquo;s code contributions should be on the roadmap&rsquo;s non-critical path: tooling, spikes, or a well-bounded feature. If the lead is also the critical path for a delivery date, the date is at risk, whatever the plan says.</p>
+<h3>Then decide what to hire</h3>
+<p>After these changes, the remaining queue is the real capacity gap, and it is usually specific. If the pile left is product features in an existing stack, you need engineers fluent in that stack from the first sprint. If it is deploy, observability and cloud cost, you need platform skills. If it is tests and migration work, you need someone comfortable in an unglamorous codebase. This is where we come in: we hire for the stack you name and embed engineers into your repo, your review rules, and your on-call rotation, so the process work above makes them productive within weeks instead of making them one more person waiting for the lead.</p>
+<p>Hiring before the process work usually fails the other way. New engineers join a team whose loop is already slow, and they inherit the queue. We have seen added headcount lower the per-engineer throughput for a quarter for exactly this reason.</p>
+<h2>Key Takeaways</h2>
+<ul>
+<li>Measure median time to first review. If it is more than a working day, the lead is a queue, and no amount of hiring fixes that.</li>
+<li>Route review through CODEOWNERS with at least two owners per area; reserve the lead for architectural changes.</li>
+<li>Automate deploys and separate merge from release with feature flags before adding people.</li>
+<li>Capture the three questions the lead answers most often as ADRs in the repo.</li>
+<li>Hire against the gap that remains after process fixes, and name the stack. A vague &ldquo;senior engineer&rdquo; search recreates the bottleneck.</li>
+</ul>
+                    
+                </div>
+                <div class="blog-post-footer">
+                    SifrVentures builds dedicated engineering teams for tech companies. Based in Berlin.
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <footer class="footer">
+        <div class="container">
+            <div class="footer-inner">
+                <div class="row">
+                    <div class="col-lg-6">
+                        <div class="footer-info">
+                            <img src="../images/footer-logo.png" alt="footer logo" width="238" height="72">
+                            <p>Empowering businesses through innovative remote tech talent solutions.</p>
+                            <h4>CONTACT US</h4>
+                            <p><a href="mailto:info@sifrventures.com">info@sifrventures.com</a></p>
+                        </div>
+                    </div>
+                    <div class="col-lg-6 ps-0">
+                        <div class="row">
+                            <div class="col-6">
+                                <ul class="footer-menu">
+                                    <li><a href="index.html">Blog</a></li>
+                                    <li><a href="../index.html#contact">Contact</a></li>
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="footer-rights">
+                    <p>Copyright &copy; 2026 <a href="../index.html">Sifr Ventures</a> All rights reserved</p>
+                </div>
+            </div>
+        </div>
+    </footer>
+
+    <script src="../js/bootstrap.bundle.min.js" defer></script>
+
+</body>
+</html>

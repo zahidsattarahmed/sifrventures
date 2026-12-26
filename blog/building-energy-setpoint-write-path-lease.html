@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Software that writes to a building's HVAC every ten minutes needs leases, clamps and a replayable decision log before it needs a better model.">
+    <title>Your Energy Optimizer Is the Easy Part. The Setpoint Write Path Is Not. | Sifr Ventures Blog</title>
+    <link rel="canonical" href="https://www.sifrventures.com/blog/building-energy-setpoint-write-path-lease.html">
+    <meta property="og:title" content="Your Energy Optimizer Is the Easy Part. The Setpoint Write Path Is Not. | Sifr Ventures">
+    <meta property="og:description" content="Software that writes to a building's HVAC every ten minutes needs leases, clamps and a replayable decision log before it needs a better model.">
+    <meta property="og:type" content="article">
+    <meta property="og:url" content="https://www.sifrventures.com/blog/building-energy-setpoint-write-path-lease.html">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,100..900&display=swap">
+    <link href="../css/bootstrap.css" rel="stylesheet">
+    <link href="../css/styles.css" rel="stylesheet">
+    <link href="../css/blog.css" rel="stylesheet">
+    <link rel="icon" href="../images/favicon.png" type="image/x-icon">
+
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "BlogPosting",
+      "headline": "Your Energy Optimizer Is the Easy Part. The Setpoint Write Path Is Not.",
+      "description": "Software that writes to a building's HVAC every ten minutes needs leases, clamps and a replayable decision log before it needs a better model.",
+      "image": "https://www.sifrventures.com/images/og-image.jpg",
+      "datePublished": "2026-12-10T00:00:00+01:00",
+      "author": {
+        "@type": "Organization",
+        "name": "Sifr Ventures",
+        "url": "https://www.sifrventures.com"
+      },
+      "publisher": {
+        "@type": "Organization",
+        "name": "Sifr Ventures",
+        "url": "https://www.sifrventures.com"
+      }
+    }
+    </script>
+
+</head>
+<body>
+
+    <header>
+        <div class="container">
+            <div class="nav-inner">
+                <nav class="navbar navbar-expand-lg navbar-light">
+                    <a class="navbar-brand" href="../index.html"><img src="../images/logo.png" alt="Sifr Ventures" width="132" height="40"></a>
+                    <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+                        <span class="menu-icon"></span>
+                    </button>
+                    <div class="collapse navbar-collapse" id="navbarNav">
+                        <ul class="navbar-nav ms-auto">
+                            <li class="nav-item"><a class="nav-link" href="index.html">Blog</a></li>
+                            <li class="nav-item"><a class="btn btn-primary btn-lg" href="../index.html#contact">Contact us</a></li>
+                        </ul>
+                    </div>
+                </nav>
+            </div>
+        </div>
+    </header>
+
+    <section class="blog-post">
+        <div class="container">
+            <div class="blog-post-inner">
+                <a href="index.html" class="blog-back">&larr; All posts</a>
+                <div class="blog-post-header">
+                    <div class="blog-date">December 10, 2026</div>
+                    <h1>Your Energy Optimizer Is the Easy Part. The Setpoint Write Path Is Not.</h1>
+                    
+                </div>
+                <div class="blog-content">
+                    <p><em>Software that writes to a building&rsquo;s HVAC every ten minutes needs leases, clamps and a replayable decision log before it needs a better model.</em></p>
+<p>A cloud service writes a supply-air temperature setpoint of 21 °C to a rooftop unit at 14:10. At 14:12 the building&rsquo;s uplink drops. The service never writes again, because it cannot reach the site. The setpoint stays at 21 °C through the evening, the weekend and the first cold night, because nothing in the building knows the service is gone. Facility management finds out on Monday, from the tenants.</p>
+<p>Teams building AI autopilots for commercial buildings, heat pump fleets and distributed energy usually spend their first year on the optimizer: forecasting, model predictive control, a reinforcement learning policy. The harder engineering sits one layer down, in the path that turns a model output into a write against a physical system that was never designed to expect you.</p>
+<h2>Most building control protocols assume the writer never disappears</h2>
+<p>BACnet is the dominant protocol in commercial building automation (ASHRAE 135), and Modbus is everywhere in plant and metering. Neither has a built-in notion of &ldquo;this command expires&rdquo;. A Modbus holding register keeps the last value written to it. A BACnet commandable object, such as an Analog Output or a configured Analog Value, is a bit better. It has a 16-level priority array and a relinquish default. A write at priority 8 overrides anything at priority 9 to 16, and writing NULL at your priority releases your claim so the next lower priority, or the default, takes over.</p>
+<p>That design gives you a way to be a polite guest, but it does not enforce good manners. If your write lands at priority 8 (Manual Operator) and your process dies, the claim stays there until someone clears it. Writing at priority 1 or 2 (the life safety levels) to win a conflict is worse, because you have now locked out the operator and the fire logic.</p>
+<p>Scale makes it painful. A fleet of 1,000 buildings with 200 controlled and monitored points each, sampled every 10 minutes, produces 200,000 points per cycle, about 1.2 million readings an hour and 28.8 million a day. That is a modest load for Postgres with TimescaleDB or native partitioning. The write path is where the risk sits, because every one of those buildings is a separate failure domain with its own gateway, firmware and integrator history.</p>
+<h2>What we see in energy software stacks</h2>
+<p>Across the climate and energy products we look at, the same gaps show up in roughly the same order. The optimizer is well tested offline against historical data. The ingestion pipeline is reasonable. The command path is a function that calls the protocol library and logs &ldquo;ok&rdquo; when the packet is acknowledged.</p>
+<p>An acknowledged write only means the controller accepted it. It does not mean the value took effect, that the equipment reached it, or that it is still in force an hour later. The second gap is ownership. The service writes whatever the model says, so a bad forecast, a unit mix-up (°F versus °C on one site) or a sensor stuck at zero can drive a setpoint to a value no human would choose. The third gap is evidence. When a customer asks why the building was cold on Tuesday, the answer lives in a model version nobody pinned and inputs nobody stored.</p>
+<p>This matters more when the commercial promise is a guarantee. A savings guarantee turns your control history into a financial document. You need to show what was commanded, what the baseline would have been, and which weather and occupancy data you normalized against. If you cannot replay a decision, you cannot defend an invoice.</p>
+<h2>Run the write path as a lease with an edge-side watchdog</h2>
+<p>The pattern that holds up is small. The cloud never writes to equipment directly. It issues a lease to an edge gateway at the site: a setpoint, a validity window, and a hard envelope. The gateway owns the BACnet or Modbus conversation and enforces the lease locally.</p>
+<div class="codehilite"><pre><span></span><code>cloud planner --&gt; intent table (Postgres) --&gt; lease API --&gt; edge gateway --&gt; BMS / controllers
+                       |                                         |
+                       +--- decision log (inputs, model ver) ----+--- readback + heartbeat
+</code></pre></div>
+
+<p>A lease looks like this:</p>
+<div class="codehilite"><pre><span></span><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">&quot;point&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;ahu-03.supply_air_temp_sp&quot;</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">&quot;value&quot;</span><span class="p">:</span><span class="w"> </span><span class="mf">21.0</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">&quot;valid_until&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;2026-12-10T14:25:00Z&quot;</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">&quot;envelope&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nt">&quot;min&quot;</span><span class="p">:</span><span class="w"> </span><span class="mf">18.0</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;max&quot;</span><span class="p">:</span><span class="w"> </span><span class="mf">24.0</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;max_step&quot;</span><span class="p">:</span><span class="w"> </span><span class="mf">1.5</span><span class="w"> </span><span class="p">},</span>
+<span class="w">  </span><span class="nt">&quot;model_version&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;policy-2026-12-04.2&quot;</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">&quot;decision_id&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;01JEX...&quot;</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>The gateway applies four rules, all locally so they survive a lost uplink:</p>
+<ol>
+<li>Clamp to the envelope and reject any step larger than <code>max_step</code>. The envelope comes from the site configuration, signed off by the building operator, not from the model.</li>
+<li>Write at a dedicated priority level agreed with the integrator, never 1 to 8, and never a level someone else already uses.</li>
+<li>Read the value back after the write and compare. Report a mismatch as an event, because someone with higher priority may be overriding you, and that is information the optimizer needs.</li>
+<li>When <code>valid_until</code> passes without a renewal, write NULL at your priority. The building falls back to its own schedule. A cloud outage degrades to &ldquo;no savings&rdquo;, not &ldquo;stuck setpoint&rdquo;.</li>
+</ol>
+<p>Pick the lease length to be a small multiple of the control cycle. With a 10-minute cycle, 15 to 20 minutes tolerates one missed cycle and fails safe on the second.</p>
+<p>On the server side, keep the intent table append-only, with a unique key per <code>(point, decision_id)</code> so a retried job cannot issue a second lease. This is the same idea we use in our own outreach tooling, where the sender checks a marker file per lead and email step before every send and the model never decides whether something already went out. Physical systems need the identical property with a stronger store behind it.</p>
+<h2>Log decisions so a guarantee can be audited</h2>
+<p>Store, per decision: the sensor snapshot the planner saw, the weather forecast version, the model or policy version, the proposed and the clamped value, and the readback. In Postgres this is a row of a few hundred bytes plus a <code>jsonb</code> blob, and at the fleet size above it adds up to low double-digit GB per month before compression. Cheap compared with an unresolved savings dispute.</p>
+<p>Run new policies in shadow mode first. The planner computes and logs a decision, the gateway applies nothing, and you compare against what the incumbent schedule did. Promote per building, not per release.</p>
+<p>Plan for the security review early. NIS2 names energy as a sector of high criticality, and large customers will send questionnaires about any remote write access into their plant. Outbound-only connections from the gateway (MQTT over TLS or HTTPS polling), per-site certificates and a documented kill switch answer most of those questions before they are asked.</p>
+<h2>Key Takeaways</h2>
+<ul>
+<li>Protocols like Modbus and BACnet do not expire commands for you. Build the expiry into an edge-side lease and have the gateway release its priority when renewals stop.</li>
+<li>Clamp every setpoint at the edge against an operator-approved envelope. The model&rsquo;s output is a proposal.</li>
+<li>Read back every write and treat a mismatch as data, since a higher-priority override tells you the building is not doing what you planned.</li>
+<li>Log inputs, model version and clamped output per decision. If a savings guarantee is part of the product, that log is your evidence.</li>
+<li>Ship new policies in shadow mode, building by building.</li>
+</ul>
+                    
+                </div>
+                <div class="blog-post-footer">
+                    SifrVentures builds dedicated engineering teams for tech companies. Based in Berlin.
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <footer class="footer">
+        <div class="container">
+            <div class="footer-inner">
+                <div class="row">
+                    <div class="col-lg-6">
+                        <div class="footer-info">
+                            <img src="../images/footer-logo.png" alt="footer logo" width="238" height="72">
+                            <p>Empowering businesses through innovative remote tech talent solutions.</p>
+                            <h4>CONTACT US</h4>
+                            <p><a href="mailto:info@sifrventures.com">info@sifrventures.com</a></p>
+                        </div>
+                    </div>
+                    <div class="col-lg-6 ps-0">
+                        <div class="row">
+                            <div class="col-6">
+                                <ul class="footer-menu">
+                                    <li><a href="index.html">Blog</a></li>
+                                    <li><a href="../index.html#contact">Contact</a></li>
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="footer-rights">
+                    <p>Copyright &copy; 2026 <a href="../index.html">Sifr Ventures</a> All rights reserved</p>
+                </div>
+            </div>
+        </div>
+    </footer>
+
+    <script src="../js/bootstrap.bundle.min.js" defer></script>
+
+</body>
+</html>
