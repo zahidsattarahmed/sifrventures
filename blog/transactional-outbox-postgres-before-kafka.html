@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="A single table and a polling worker fix the dual-write bug that most growing SaaS backends carry.">
+    <title>The Transactional Outbox: Reliable Events from Postgres Before You Need Kafka | Sifr Ventures Blog</title>
+    <link rel="canonical" href="https://www.sifrventures.com/blog/transactional-outbox-postgres-before-kafka.html">
+    <meta property="og:title" content="The Transactional Outbox: Reliable Events from Postgres Before You Need Kafka | Sifr Ventures">
+    <meta property="og:description" content="A single table and a polling worker fix the dual-write bug that most growing SaaS backends carry.">
+    <meta property="og:type" content="article">
+    <meta property="og:url" content="https://www.sifrventures.com/blog/transactional-outbox-postgres-before-kafka.html">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,100..900&display=swap">
+    <link href="../css/bootstrap.css" rel="stylesheet">
+    <link href="../css/styles.css" rel="stylesheet">
+    <link href="../css/blog.css" rel="stylesheet">
+    <link rel="icon" href="../images/favicon.png" type="image/x-icon">
+
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "BlogPosting",
+      "headline": "The Transactional Outbox: Reliable Events from Postgres Before You Need Kafka",
+      "description": "A single table and a polling worker fix the dual-write bug that most growing SaaS backends carry.",
+      "image": "https://www.sifrventures.com/images/og-image.jpg",
+      "datePublished": "2026-12-31T00:00:00+01:00",
+      "author": {
+        "@type": "Organization",
+        "name": "Sifr Ventures",
+        "url": "https://www.sifrventures.com"
+      },
+      "publisher": {
+        "@type": "Organization",
+        "name": "Sifr Ventures",
+        "url": "https://www.sifrventures.com"
+      }
+    }
+    </script>
+
+</head>
+<body>
+
+    <header>
+        <div class="container">
+            <div class="nav-inner">
+                <nav class="navbar navbar-expand-lg navbar-light">
+                    <a class="navbar-brand" href="../index.html"><img src="../images/logo.png" alt="Sifr Ventures" width="132" height="40"></a>
+                    <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+                        <span class="menu-icon"></span>
+                    </button>
+                    <div class="collapse navbar-collapse" id="navbarNav">
+                        <ul class="navbar-nav ms-auto">
+                            <li class="nav-item"><a class="nav-link" href="index.html">Blog</a></li>
+                            <li class="nav-item"><a class="btn btn-primary btn-lg" href="../index.html#contact">Contact us</a></li>
+                        </ul>
+                    </div>
+                </nav>
+            </div>
+        </div>
+    </header>
+
+    <section class="blog-post">
+        <div class="container">
+            <div class="blog-post-inner">
+                <a href="index.html" class="blog-back">&larr; All posts</a>
+                <div class="blog-post-header">
+                    <div class="blog-date">December 31, 2026</div>
+                    <h1>The Transactional Outbox: Reliable Events from Postgres Before You Need Kafka</h1>
+                    
+                </div>
+                <div class="blog-content">
+                    <p><em>A single table and a polling worker fix the dual-write bug that most growing SaaS backends carry.</em></p>
+<p>A request comes in. Your service writes an order row to Postgres, then publishes <code>order.created</code> to a queue so billing, notifications and search can react. The commit succeeds and the publish fails. Or the publish succeeds and the commit rolls back. Either way, two systems now disagree, and nobody notices until a customer asks why they were never invoiced.</p>
+<p>This is the dual-write problem. It shows up in nearly every backend once a second consumer of your data appears, and it is usually patched with retries and hope.</p>
+<h2>The Problem</h2>
+<p>A database transaction and a message broker publish cannot share one atomic commit. Unless you run distributed transactions across both, which most teams rightly avoid, any code that does &ldquo;write row, then publish&rdquo; has a window where one half happens without the other.</p>
+<p>The naive orderings both fail:</p>
+<ul>
+<li>Publish first, then commit: consumers see an event for data that does not exist if the commit fails.</li>
+<li>Commit first, then publish: the process can crash between the two lines, and the event is lost forever.</li>
+</ul>
+<p>Wrapping the publish in a retry loop only helps with transient broker errors. It does nothing for a pod killed by a deploy between commit and publish. In Kubernetes, that is a Tuesday.</p>
+<h2>What This Looks Like in Practice</h2>
+<p>Picture a team with a NestJS monolith and a growing list of reactions to &ldquo;order created&rdquo;: an invoice, a Slack ping to sales, an index update. Each was added as another <code>await publish()</code> after <code>repo.save()</code>. Support tickets start to say &ldquo;the order exists but there was no confirmation email&rdquo;. Engineers add a nightly reconciliation script. The script becomes load-bearing. Nobody trusts the event stream, so every consumer grows its own &ldquo;check the database to be sure&rdquo; logic.</p>
+<p>This is hypothetical, but the shape is common, and the fix is older than most of the tooling people reach for first.</p>
+<h2>The Approach</h2>
+<p>Write the event to the database in the same transaction as the business change. A separate process delivers it afterwards. The database gives you atomicity; you accept at-least-once delivery.</p>
+<h3>The table</h3>
+<div class="codehilite"><pre><span></span><code><span class="k">CREATE</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">outbox</span><span class="w"> </span><span class="p">(</span>
+<span class="w">  </span><span class="n">id</span><span class="w">            </span><span class="n">BIGSERIAL</span><span class="w"> </span><span class="k">PRIMARY</span><span class="w"> </span><span class="k">KEY</span><span class="p">,</span>
+<span class="w">  </span><span class="n">aggregate_id</span><span class="w">  </span><span class="nb">TEXT</span><span class="w">        </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">event_type</span><span class="w">    </span><span class="nb">TEXT</span><span class="w">        </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">payload</span><span class="w">       </span><span class="n">JSONB</span><span class="w">       </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">created_at</span><span class="w">    </span><span class="n">TIMESTAMPTZ</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="w"> </span><span class="k">DEFAULT</span><span class="w"> </span><span class="n">now</span><span class="p">(),</span>
+<span class="w">  </span><span class="n">published_at</span><span class="w">  </span><span class="n">TIMESTAMPTZ</span>
+<span class="p">);</span>
+
+<span class="k">CREATE</span><span class="w"> </span><span class="k">INDEX</span><span class="w"> </span><span class="n">outbox_unpublished_idx</span>
+<span class="w">  </span><span class="k">ON</span><span class="w"> </span><span class="n">outbox</span><span class="w"> </span><span class="p">(</span><span class="n">id</span><span class="p">)</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">published_at</span><span class="w"> </span><span class="k">IS</span><span class="w"> </span><span class="k">NULL</span><span class="p">;</span>
+</code></pre></div>
+
+<p>The partial index keeps the polling query cheap no matter how large the table grows.</p>
+<h3>The write path</h3>
+<div class="codehilite"><pre><span></span><code><span class="k">await</span><span class="w"> </span><span class="k">this</span><span class="p">.</span><span class="nx">dataSource</span><span class="p">.</span><span class="nx">transaction</span><span class="p">(</span><span class="k">async</span><span class="w"> </span><span class="p">(</span><span class="nx">tx</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">order</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">tx</span><span class="p">.</span><span class="nx">getRepository</span><span class="p">(</span><span class="nx">Order</span><span class="p">).</span><span class="nx">save</span><span class="p">(</span><span class="nx">newOrder</span><span class="p">);</span>
+<span class="w">  </span><span class="k">await</span><span class="w"> </span><span class="nx">tx</span><span class="p">.</span><span class="nx">getRepository</span><span class="p">(</span><span class="nx">Outbox</span><span class="p">).</span><span class="nx">insert</span><span class="p">({</span>
+<span class="w">    </span><span class="nx">aggregateId</span><span class="o">:</span><span class="w"> </span><span class="kt">order.id</span><span class="p">,</span>
+<span class="w">    </span><span class="nx">eventType</span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;order.created&#39;</span><span class="p">,</span>
+<span class="w">    </span><span class="nx">payload</span><span class="o">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">orderId</span><span class="o">:</span><span class="w"> </span><span class="kt">order.id</span><span class="p">,</span><span class="w"> </span><span class="nx">total</span><span class="o">:</span><span class="w"> </span><span class="kt">order.total</span><span class="w"> </span><span class="p">},</span>
+<span class="w">  </span><span class="p">});</span>
+<span class="p">});</span>
+</code></pre></div>
+
+<p>Either both rows exist or neither does. The dual-write window is gone.</p>
+<h3>The relay</h3>
+<p>A worker claims a batch and publishes it. <code>FOR UPDATE SKIP LOCKED</code> lets you run several relays without them fighting over the same rows:</p>
+<div class="codehilite"><pre><span></span><code><span class="k">SELECT</span><span class="w"> </span><span class="n">id</span><span class="p">,</span><span class="w"> </span><span class="n">event_type</span><span class="p">,</span><span class="w"> </span><span class="n">payload</span>
+<span class="k">FROM</span><span class="w"> </span><span class="n">outbox</span>
+<span class="k">WHERE</span><span class="w"> </span><span class="n">published_at</span><span class="w"> </span><span class="k">IS</span><span class="w"> </span><span class="k">NULL</span>
+<span class="k">ORDER</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">id</span>
+<span class="k">LIMIT</span><span class="w"> </span><span class="mi">100</span>
+<span class="k">FOR</span><span class="w"> </span><span class="k">UPDATE</span><span class="w"> </span><span class="n">SKIP</span><span class="w"> </span><span class="n">LOCKED</span><span class="p">;</span>
+</code></pre></div>
+
+<p>Publish the batch, then <code>UPDATE outbox SET published_at = now() WHERE id = ANY($1)</code> in the same transaction that holds the locks. If the worker dies after publishing but before the update, the rows are picked up again and published twice. That is the trade.</p>
+<p>One caveat on ordering: <code>ORDER BY id</code> gives you order of insertion, but sequence values are assigned at insert, not commit. Two concurrent transactions can commit out of id order, and a relay can briefly skip past an uncommitted lower id. If strict per-entity ordering matters, key your broker partitions on <code>aggregate_id</code> and let consumers check a version number in the payload.</p>
+<h3>Consumers must be idempotent</h3>
+<p>At-least-once means duplicates. Give every event a stable id (the outbox <code>id</code> works) and have consumers record processed ids in a table with a unique constraint, inside the same transaction as their own side effect. An <code>INSERT ... ON CONFLICT DO NOTHING</code> on that table is the whole mechanism. If a consumer cannot be made idempotent, such as one that sends email, put the dedupe key in front of the send.</p>
+<h3>Cleanup</h3>
+<p>Delete rows older than your replay window with a scheduled job, in small batches, so the table stays small and vacuum keeps up. Keep a few days if you want to replay events after a consumer bug.</p>
+<h3>Polling, LISTEN/NOTIFY, or CDC</h3>
+<ul>
+<li><strong>Polling every 200 to 1000 ms</strong> is the right start. It is boring and easy to debug. Latency is the interval.</li>
+<li><strong>LISTEN/NOTIFY</strong> can wake the relay immediately, but notifications are not durable. Use them as a hint on top of polling, never instead of it.</li>
+<li><strong>Change data capture</strong> (Debezium reading the WAL) removes the polling load and reduces latency. It also adds Kafka Connect, replication slots to monitor, and a new failure mode: a stalled slot makes Postgres retain WAL and can fill a disk. Adopt it when polling demonstrably hurts, not before.</li>
+</ul>
+<h3>What to monitor</h3>
+<p>One metric catches most failures: the age of the oldest unpublished row. Alert when it exceeds a few multiples of your poll interval. Add a count of rows per event type and the relay&rsquo;s publish error rate.</p>
+<h2>Who Should Skip This</h2>
+<p>If you have one consumer, it lives in the same service, and the work can be done inside the original transaction, do it there. An outbox is for crossing a boundary. If your events are lossy by design, such as analytics pings, a direct publish is fine.</p>
+<h2>Key Takeaways</h2>
+<ul>
+<li>Writing to the database and a broker in one request is a dual write, and retries do not make it atomic.</li>
+<li>Insert the event into an outbox table in the same transaction as the business change, and deliver it from a separate relay.</li>
+<li>Accept at-least-once delivery and make consumers idempotent with a unique-constrained processed-events table.</li>
+<li>Start with polling and <code>FOR UPDATE SKIP LOCKED</code>; move to CDC only when you can show polling is the bottleneck.</li>
+<li>Alert on the age of the oldest unpublished row.</li>
+</ul>
+                    
+                </div>
+                <div class="blog-post-footer">
+                    SifrVentures builds dedicated engineering teams for tech companies. Based in Berlin.
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <footer class="footer">
+        <div class="container">
+            <div class="footer-inner">
+                <div class="row">
+                    <div class="col-lg-6">
+                        <div class="footer-info">
+                            <img src="../images/footer-logo.png" alt="footer logo" width="238" height="72">
+                            <p>Empowering businesses through innovative remote tech talent solutions.</p>
+                            <h4>CONTACT US</h4>
+                            <p><a href="mailto:info@sifrventures.com">info@sifrventures.com</a></p>
+                        </div>
+                    </div>
+                    <div class="col-lg-6 ps-0">
+                        <div class="row">
+                            <div class="col-6">
+                                <ul class="footer-menu">
+                                    <li><a href="index.html">Blog</a></li>
+                                    <li><a href="../index.html#contact">Contact</a></li>
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="footer-rights">
+                    <p>Copyright &copy; 2026 <a href="../index.html">Sifr Ventures</a> All rights reserved</p>
+                </div>
+            </div>
+        </div>
+    </footer>
+
+    <script src="../js/bootstrap.bundle.min.js" defer></script>
+
+</body>
+</html>
